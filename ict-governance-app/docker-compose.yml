@@ -1,0 +1,76 @@
+name: ict-governance
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  init: true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "5"}
+
+services:
+  web:                              # the app: no published ports, no internet access
+    <<: *hardening
+    build: .
+    image: ict-governance:1.0
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      SECRET_KEY_FILE: /run/secrets/secret_key
+      SESSION_MINUTES: ${SESSION_MINUTES:-30}
+      COOKIE_SECURE: "1"
+      BEHIND_PROXY: "1"
+    secrets: [admin_password, secret_key]
+    volumes:
+      - appdata:/data
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    expose: ["8000"]
+    networks: [backend]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/login', timeout=3)"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 15s
+
+  caddy:                            # the only service reachable from outside
+    <<: *hardening
+    image: caddy:2.10-alpine        # pin to a digest in CI: scripts/pin-digests.sh
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    networks: [frontend, backend]
+    depends_on:
+      web: {condition: service_healthy}
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 100
+
+networks:
+  frontend: {}
+  backend:
+    internal: true                  # containers here cannot reach the internet
+
+volumes:
+  appdata:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  admin_password:
+    file: ./secrets/admin_password.txt
+  secret_key:
+    file: ./secrets/secret_key.txt

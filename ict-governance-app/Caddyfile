@@ -1,0 +1,11 @@
+{$DOMAIN:localhost} {
+	# "tls internal" = Caddy's own certificate (localhost / office LAN). For a real public
+	# domain DELETE the next line and Caddy obtains a trusted Let's Encrypt certificate.
+	tls internal
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy web:8000
+}
